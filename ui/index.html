@@ -1,16 +1,759 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/api/v1/plugins/theme.css"></head>
-<body><div class="oy-card oy-stack">
-<h1 class="oy-card-title" id="t"></h1><p class="oy-card-description" id="d"></p>
-<label id="ln"></label><input id="nm" class="oy-input" value="Oryven Releases">
-<div class="oy-row"><button id="gen" class="oy-btn"></button></div>
-<div id="out" style="display:none" class="oy-stack"><input id="url" class="oy-input" readonly><div class="oy-row"><button id="cp" class="oy-btn"></button><a id="wc" class="oy-btn" style="text-decoration:none"></a></div><p class="oy-card-description" id="hint"></p></div>
-<div id="st" class="oy-card-description"></div></div>
-<script>
-const L=new URLSearchParams(location.search).get("locale")==="it"?"it":"en";
-const T={en:{t:"Calendar subscription",d:"Subscribe from Google Calendar, Apple Calendar or Nextcloud with a private URL. It updates automatically.",ln:"Calendar name",gen:"Generate subscription URL",cp:"Copy URL",wc:"Open in calendar app",hint:"Keep this URL private. Revoke it by deleting the API key 'Calendar feed' in Settings.",copied:"Copied!",err:"Could not create the feed key."},it:{t:"Sottoscrizione calendario",d:"Iscriviti da Google Calendar, Apple Calendar o Nextcloud con un URL privato. Si aggiorna in automatico.",ln:"Nome calendario",gen:"Genera URL di sottoscrizione",cp:"Copia URL",wc:"Apri nell'app calendario",hint:"Mantieni privato questo URL. Revocalo eliminando la API key 'Calendar feed' nelle Impostazioni.",copied:"Copiato!",err:"Impossibile creare la chiave del feed."}}[L];
-for(const k of ["t","d","ln","gen","cp","wc","hint"])document.getElementById(k).textContent=T[k];
-gen.onclick=async()=>{try{const r=await fetch("/api/v1/api-keys",{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:JSON.stringify({name:"Calendar feed",scopes:["library:read"]})});if(!r.ok)throw 0;const {token}=await r.json();
-const u=location.origin+"/api/v1/p/oryven-plugin-ics-calendar/feed.ics?token="+encodeURIComponent(token)+"&calName="+encodeURIComponent(nm.value.trim()||"Oryven Releases");
-url.value=u;wc.href=u.replace(/^https?:/,"webcal:");out.style.display="flex"}catch{st.textContent=T.err}};
-cp.onclick=async()=>{await navigator.clipboard.writeText(url.value);st.textContent=T.copied};
-</script></body></html>
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="/api/v1/plugins/theme.css">
+  <style>
+    .ics-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ics-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ics-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ics-item {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      border-radius: var(--oy-radius-sm, 8px);
+      border: 1px solid var(--oy-border, rgba(242, 237, 228, 0.09));
+      background: var(--oy-canvas-subtle, #131210);
+    }
+    .ics-item-main {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .ics-item-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1 1 220px;
+    }
+    .ics-item-name-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ics-item-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--oy-ink, #f2ede4);
+      word-break: break-word;
+    }
+    .ics-item-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--oy-ink-muted, #787166);
+    }
+    .ics-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ics-btn-sm {
+      height: 32px;
+      padding: 0 12px;
+      font-size: 12.5px;
+    }
+    .ics-btn-danger {
+      border-color: rgba(220, 74, 56, 0.4);
+      background: var(--oy-danger-soft, rgba(220, 74, 56, 0.14));
+      color: #f49b8f;
+    }
+    .ics-btn-danger:hover:not(:disabled) {
+      background: rgba(220, 74, 56, 0.24);
+      border-color: rgba(220, 74, 56, 0.65);
+    }
+    .ics-confirm {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border-radius: var(--oy-radius-sm, 8px);
+      border: 1px solid rgba(220, 74, 56, 0.35);
+      background: var(--oy-danger-soft, rgba(220, 74, 56, 0.14));
+      color: #fde2de;
+      font-size: 12.5px;
+    }
+    .ics-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 26px 16px;
+      text-align: center;
+      border-radius: var(--oy-radius-sm, 8px);
+      border: 1px dashed var(--oy-border-strong, rgba(242, 237, 228, 0.16));
+      background: var(--oy-canvas-subtle, #131210);
+    }
+    .ics-empty-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--oy-ink, #f2ede4);
+    }
+    .ics-empty-desc {
+      font-size: 12.5px;
+      color: var(--oy-ink-secondary, #a8a093);
+      max-width: 420px;
+    }
+    .ics-new-box {
+      padding: 14px;
+      border-radius: var(--oy-radius-sm, 8px);
+      border: 1px solid rgba(95, 179, 132, 0.32);
+      background: var(--oy-success-soft, rgba(95, 179, 132, 0.14));
+    }
+    .ics-new-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #d7f2e3;
+    }
+    .ics-legacy-note {
+      font-size: 12px;
+      color: var(--oy-ink-secondary, #a8a093);
+    }
+    .ics-status {
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="oy-page">
+    <section class="oy-card oy-stack">
+      <div>
+        <h1 class="oy-card-title" id="t"></h1>
+        <p class="oy-card-description" id="d"></p>
+      </div>
+
+      <form id="createForm" class="oy-stack">
+        <div class="oy-field">
+          <label for="nm" id="ln"></label>
+          <input id="nm" class="oy-input" value="Oryven Releases" maxlength="100" autocomplete="off">
+        </div>
+        <div class="oy-row">
+          <button type="submit" id="gen" class="oy-btn oy-btn-primary"></button>
+        </div>
+      </form>
+
+      <div id="out" style="display:none" class="ics-new-box oy-stack">
+        <div class="ics-section-head">
+          <span class="ics-new-title" id="newTitle"></span>
+          <button type="button" id="hideNew" class="oy-btn ics-btn-sm"></button>
+        </div>
+        <div class="oy-row">
+          <button type="button" id="cp" class="oy-btn oy-btn-primary ics-btn-sm"></button>
+          <a id="wc" class="oy-btn ics-btn-sm" style="text-decoration:none"></a>
+          <button type="button" id="toggleUrl" class="oy-btn ics-btn-sm"></button>
+        </div>
+        <input id="url" class="oy-input" readonly style="display:none" aria-label="Subscription URL">
+        <p class="oy-card-description" id="hint"></p>
+      </div>
+
+      <div id="st" class="oy-card-description ics-status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="oy-card oy-stack">
+      <div class="ics-section-head">
+        <div>
+          <div class="ics-title-row">
+            <h2 class="oy-card-title" id="activeTitle"></h2>
+            <span id="activeCount" class="oy-badge" style="display:none"></span>
+          </div>
+          <p class="oy-card-description" id="activeDesc"></p>
+        </div>
+      </div>
+
+      <div id="listStatus" class="oy-card-description" role="status" aria-live="polite"></div>
+      <div id="calList" class="ics-list"></div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const PLUGIN_BASE = "/api/v1/p/oryven-plugin-ics-calendar";
+      const API_KEY_PREFIX = "ICS Calendar: ";
+      const LEGACY_API_KEY_NAME = "Calendar feed";
+      const params = new URLSearchParams(location.search);
+      const isIt = (params.get("locale") || "en").toLowerCase().startsWith("it");
+      const extId = params.get("extensionId");
+
+      const T = isIt
+        ? {
+            t: "Sottoscrizione calendario",
+            d: "Iscriviti da Google Calendar, Apple Calendar o Nextcloud con un URL privato. Si aggiorna in automatico.",
+            ln: "Nome calendario",
+            gen: "Genera URL di sottoscrizione",
+            generating: "Generazione...",
+            newTitle: "Sottoscrizione creata",
+            hide: "Nascondi",
+            cp: "Copia URL",
+            wc: "Apri nell'app calendario",
+            showUrl: "Mostra URL",
+            hideUrl: "Nascondi URL",
+            hint: "Mantieni privato questo URL: chiunque lo possieda può leggere il tuo calendario di uscite. Puoi revocarlo in qualsiasi momento dalla lista qui sotto.",
+            copied: "URL copiato negli appunti!",
+            copyErr: "Impossibile copiare l'URL. Riprova.",
+            err: "Impossibile creare la chiave del feed.",
+            activeTitle: "Calendari attivi",
+            activeDesc: "Sottoscrizioni attualmente attive. Gli URL restano nascosti e vengono recuperati solo quando li copi o li apri.",
+            loading: "Caricamento calendari attivi...",
+            loadErr: "Impossibile caricare i calendari attivi.",
+            emptyTitle: "Nessun calendario attivo",
+            emptyDesc: "Genera il tuo primo URL di sottoscrizione qui sopra per sincronizzare le uscite di Oryven con la tua app calendario.",
+            statusActive: "Attivo",
+            createdLabel: "Creato il",
+            lastUsedLabel: "Ultimo accesso",
+            neverUsed: "Mai usato",
+            copyAction: "Copia URL",
+            copyingAction: "Recupero...",
+            copiedAction: "Copiato!",
+            openAction: "Apri",
+            revokeAction: "Revoca",
+            revokingAction: "Revoca...",
+            confirmText: "Revocare questa sottoscrizione? L'URL smetterà subito di funzionare.",
+            confirmRevoke: "Conferma revoca",
+            cancel: "Annulla",
+            revokedOk: "Calendario revocato.",
+            revokeErr: "Impossibile revocare il calendario.",
+            urlUnavailable: "URL non recuperabile (creato prima dell'aggiornamento). Revocalo e rigeneralo per copiarlo da qui.",
+            storageWarn: "Sottoscrizione creata. Riattiva il plugin in Console Admin per abilitare il recupero dell'URL dalla lista.",
+          }
+        : {
+            t: "Calendar subscription",
+            d: "Subscribe from Google Calendar, Apple Calendar or Nextcloud with a private URL. It updates automatically.",
+            ln: "Calendar name",
+            gen: "Generate subscription URL",
+            generating: "Generating...",
+            newTitle: "Subscription created",
+            hide: "Dismiss",
+            cp: "Copy URL",
+            wc: "Open in calendar app",
+            showUrl: "Show URL",
+            hideUrl: "Hide URL",
+            hint: "Keep this URL private: anyone with it can read your release calendar. You can revoke it anytime from the list below.",
+            copied: "URL copied to clipboard!",
+            copyErr: "Could not copy the URL. Please try again.",
+            err: "Could not create the feed key.",
+            activeTitle: "Active calendars",
+            activeDesc: "Currently active subscriptions. Private URLs stay hidden and are retrieved only when you copy or open them.",
+            loading: "Loading active calendars...",
+            loadErr: "Could not load active calendars.",
+            emptyTitle: "No active calendars",
+            emptyDesc: "Generate your first subscription URL above to sync your Oryven release schedule with your calendar app.",
+            statusActive: "Active",
+            createdLabel: "Created",
+            lastUsedLabel: "Last used",
+            neverUsed: "Never used",
+            copyAction: "Copy URL",
+            copyingAction: "Fetching...",
+            copiedAction: "Copied!",
+            openAction: "Open",
+            revokeAction: "Revoke",
+            revokingAction: "Revoking...",
+            confirmText: "Revoke this subscription? The URL will stop working immediately.",
+            confirmRevoke: "Confirm revoke",
+            cancel: "Cancel",
+            revokedOk: "Calendar revoked.",
+            revokeErr: "Could not revoke the calendar.",
+            urlUnavailable: "URL unavailable (created before this update). Revoke and regenerate to copy it from here.",
+            storageWarn: "Subscription created. Re-approve plugin permissions in Admin Console to enable URL recovery from the list.",
+          };
+
+      const el = (id) => document.getElementById(id);
+      for (const k of ["t", "d", "ln", "gen", "newTitle", "cp", "wc", "hint", "activeTitle", "activeDesc"]) {
+        el(k).textContent = T[k];
+      }
+      el("hideNew").textContent = T.hide;
+      el("toggleUrl").textContent = T.showUrl;
+
+      let latestCreated = null;
+      let latestUrlVisible = false;
+      let confirmingId = null;
+      let activeCalendars = [];
+
+      function notifyResize() {
+        if (!extId || window.parent === window) return;
+        const height = Math.max(240, document.documentElement.scrollHeight + 12);
+        window.parent.postMessage({ type: "oryven:resize", extensionId: extId, height }, location.origin);
+      }
+
+      if (typeof ResizeObserver === "function") {
+        new ResizeObserver(notifyResize).observe(document.body);
+      }
+
+      function formatDate(iso) {
+        if (!iso) return "";
+        const dt = new Date(iso);
+        if (Number.isNaN(dt.getTime())) return "";
+        return dt.toLocaleDateString(isIt ? "it-IT" : "en-US", {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+        });
+      }
+
+      function buildApiKeyName(calName) {
+        const clean = (calName || "Oryven Releases").trim() || "Oryven Releases";
+        return `${API_KEY_PREFIX}${clean}`.slice(0, 128);
+      }
+
+      function isCalendarApiKey(key) {
+        if (!key || typeof key.name !== "string") return false;
+        return key.name === LEGACY_API_KEY_NAME || key.name.startsWith(API_KEY_PREFIX);
+      }
+
+      function extractNameFromApiKey(key) {
+        if (key.name.startsWith(API_KEY_PREFIX)) {
+          const stripped = key.name.slice(API_KEY_PREFIX.length).trim();
+          return stripped || "Oryven Releases";
+        }
+        return key.name;
+      }
+
+      function isApiKeyActive(key) {
+        if (!key || key.revokedAt) return false;
+        if (key.expiresAt && new Date(key.expiresAt).getTime() <= Date.now()) return false;
+        return true;
+      }
+
+      async function copyText(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (!ok) throw new Error("Clipboard copy failed");
+      }
+
+      function setNewBanner(sub) {
+        latestCreated = sub;
+        latestUrlVisible = false;
+        if (!sub) {
+          el("out").style.display = "none";
+          el("url").value = "";
+          el("url").style.display = "none";
+          el("toggleUrl").textContent = T.showUrl;
+          notifyResize();
+          return;
+        }
+        el("newTitle").textContent = `${T.newTitle}: ${sub.name}`;
+        el("url").value = sub.url;
+        el("url").style.display = "none";
+        el("toggleUrl").textContent = T.showUrl;
+        el("wc").href = sub.webcalUrl;
+        el("out").style.display = "flex";
+        notifyResize();
+      }
+
+      el("hideNew").onclick = () => setNewBanner(null);
+
+      el("toggleUrl").onclick = () => {
+        if (!latestCreated) return;
+        latestUrlVisible = !latestUrlVisible;
+        el("url").style.display = latestUrlVisible ? "block" : "none";
+        el("toggleUrl").textContent = latestUrlVisible ? T.hideUrl : T.showUrl;
+        notifyResize();
+      };
+
+      el("cp").onclick = async () => {
+        if (!latestCreated) return;
+        try {
+          await copyText(latestCreated.url);
+          el("st").textContent = T.copied;
+        } catch {
+          el("st").textContent = T.copyErr;
+        }
+      };
+
+      async function fetchSubscriptionUrl(calendarId) {
+        const res = await fetch(`${PLUGIN_BASE}/calendars/${encodeURIComponent(calendarId)}/url`, {
+          credentials: "include",
+        });
+        if (!res.ok) throw new Error("URL fetch failed");
+        const data = await res.json();
+        const fullUrl = `${location.origin}${data.feedPath}`;
+        return {
+          url: fullUrl,
+          webcalUrl: fullUrl.replace(/^https?:/, "webcal:"),
+        };
+      }
+
+      async function revokeCalendar(cal) {
+        el("listStatus").textContent = "";
+        try {
+          const keyRes = await fetch(`/api/v1/api-keys/${encodeURIComponent(cal.apiKeyId)}`, {
+            method: "DELETE",
+            credentials: "include",
+          });
+          if (!keyRes.ok && keyRes.status !== 404) {
+            throw new Error("Failed to revoke API key");
+          }
+          if (cal.inStorage) {
+            await fetch(`${PLUGIN_BASE}/calendars/${encodeURIComponent(cal.id)}`, {
+              method: "DELETE",
+              credentials: "include",
+            }).catch(() => {});
+          }
+          if (latestCreated && latestCreated.apiKeyId === cal.apiKeyId) {
+            setNewBanner(null);
+          }
+          confirmingId = null;
+          el("st").textContent = T.revokedOk;
+          await loadActiveCalendars();
+        } catch {
+          el("listStatus").textContent = T.revokeErr;
+        }
+      }
+
+      function renderCalendars() {
+        const listEl = el("calList");
+        const countEl = el("activeCount");
+        listEl.textContent = "";
+
+        countEl.textContent = String(activeCalendars.length);
+        countEl.style.display = "inline-flex";
+
+        if (activeCalendars.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "ics-empty";
+          const title = document.createElement("div");
+          title.className = "ics-empty-title";
+          title.textContent = T.emptyTitle;
+          const desc = document.createElement("div");
+          desc.className = "ics-empty-desc";
+          desc.textContent = T.emptyDesc;
+          empty.appendChild(title);
+          empty.appendChild(desc);
+          listEl.appendChild(empty);
+          notifyResize();
+          return;
+        }
+
+        for (const cal of activeCalendars) {
+          const item = document.createElement("div");
+          item.className = "ics-item";
+
+          const main = document.createElement("div");
+          main.className = "ics-item-main";
+
+          const info = document.createElement("div");
+          info.className = "ics-item-info";
+
+          const nameRow = document.createElement("div");
+          nameRow.className = "ics-item-name-row";
+
+          const nameEl = document.createElement("span");
+          nameEl.className = "ics-item-name";
+          nameEl.textContent = cal.name;
+
+          const badge = document.createElement("span");
+          badge.className = "oy-badge oy-badge-success";
+          badge.textContent = T.statusActive;
+
+          nameRow.appendChild(nameEl);
+          nameRow.appendChild(badge);
+          info.appendChild(nameRow);
+
+          const meta = document.createElement("div");
+          meta.className = "ics-item-meta";
+          const createdFmt = formatDate(cal.createdAt);
+          if (createdFmt) {
+            const cSpan = document.createElement("span");
+            cSpan.textContent = `${T.createdLabel} ${createdFmt}`;
+            meta.appendChild(cSpan);
+          }
+          const lastUsedSpan = document.createElement("span");
+          const usedFmt = formatDate(cal.lastUsedAt);
+          lastUsedSpan.textContent = usedFmt
+            ? `${T.lastUsedLabel}: ${usedFmt}`
+            : `${T.lastUsedLabel}: ${T.neverUsed}`;
+          meta.appendChild(lastUsedSpan);
+          info.appendChild(meta);
+
+          if (!cal.hasUrl) {
+            const note = document.createElement("div");
+            note.className = "ics-legacy-note";
+            note.textContent = T.urlUnavailable;
+            info.appendChild(note);
+          }
+
+          const actions = document.createElement("div");
+          actions.className = "ics-item-actions";
+
+          if (cal.hasUrl) {
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "oy-btn ics-btn-sm";
+            copyBtn.textContent = T.copyAction;
+            copyBtn.onclick = async () => {
+              copyBtn.disabled = true;
+              copyBtn.textContent = T.copyingAction;
+              try {
+                const { url } = await fetchSubscriptionUrl(cal.id);
+                await copyText(url);
+                copyBtn.textContent = T.copiedAction;
+                el("st").textContent = T.copied;
+                setTimeout(() => {
+                  copyBtn.textContent = T.copyAction;
+                  copyBtn.disabled = false;
+                }, 1600);
+              } catch {
+                copyBtn.textContent = T.copyAction;
+                copyBtn.disabled = false;
+                el("listStatus").textContent = T.copyErr;
+              }
+            };
+            actions.appendChild(copyBtn);
+
+            const openBtn = document.createElement("button");
+            openBtn.type = "button";
+            openBtn.className = "oy-btn ics-btn-sm";
+            openBtn.textContent = T.openAction;
+            openBtn.onclick = async () => {
+              openBtn.disabled = true;
+              try {
+                const { webcalUrl } = await fetchSubscriptionUrl(cal.id);
+                location.href = webcalUrl;
+              } catch {
+                el("listStatus").textContent = T.copyErr;
+              } finally {
+                openBtn.disabled = false;
+              }
+            };
+            actions.appendChild(openBtn);
+          }
+
+          const revokeBtn = document.createElement("button");
+          revokeBtn.type = "button";
+          revokeBtn.className = "oy-btn ics-btn-sm ics-btn-danger";
+          revokeBtn.textContent = T.revokeAction;
+          revokeBtn.onclick = () => {
+            confirmingId = confirmingId === cal.apiKeyId ? null : cal.apiKeyId;
+            renderCalendars();
+          };
+          actions.appendChild(revokeBtn);
+
+          main.appendChild(info);
+          main.appendChild(actions);
+          item.appendChild(main);
+
+          if (confirmingId === cal.apiKeyId) {
+            const confirmBar = document.createElement("div");
+            confirmBar.className = "ics-confirm";
+
+            const msg = document.createElement("span");
+            msg.textContent = T.confirmText;
+
+            const btnRow = document.createElement("div");
+            btnRow.className = "oy-row";
+
+            const confirmBtn = document.createElement("button");
+            confirmBtn.type = "button";
+            confirmBtn.className = "oy-btn ics-btn-sm ics-btn-danger";
+            confirmBtn.textContent = T.confirmRevoke;
+            confirmBtn.onclick = async () => {
+              confirmBtn.disabled = true;
+              cancelBtn.disabled = true;
+              confirmBtn.textContent = T.revokingAction;
+              await revokeCalendar(cal);
+            };
+
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "oy-btn ics-btn-sm";
+            cancelBtn.textContent = T.cancel;
+            cancelBtn.onclick = () => {
+              confirmingId = null;
+              renderCalendars();
+            };
+
+            btnRow.appendChild(confirmBtn);
+            btnRow.appendChild(cancelBtn);
+            confirmBar.appendChild(msg);
+            confirmBar.appendChild(btnRow);
+            item.appendChild(confirmBar);
+          }
+
+          listEl.appendChild(item);
+        }
+
+        notifyResize();
+      }
+
+      async function loadActiveCalendars() {
+        el("listStatus").textContent = T.loading;
+        try {
+          const [keysRes, storedRes] = await Promise.all([
+            fetch("/api/v1/api-keys", { credentials: "include" }),
+            fetch(`${PLUGIN_BASE}/calendars`, { credentials: "include" }).catch(() => null),
+          ]);
+
+          if (!keysRes.ok) {
+            throw new Error("Failed to load API keys");
+          }
+
+          const keysData = await keysRes.json();
+          const allKeys = Array.isArray(keysData?.items) ? keysData.items : [];
+          const activeKeysMap = new Map();
+          for (const key of allKeys) {
+            if (isApiKeyActive(key)) {
+              activeKeysMap.set(key.id, key);
+            }
+          }
+
+          let storedItems = [];
+          if (storedRes && storedRes.ok) {
+            const storedData = await storedRes.json().catch(() => ({}));
+            storedItems = Array.isArray(storedData?.items) ? storedData.items : [];
+          }
+
+          const merged = [];
+          const seenKeyIds = new Set();
+          const staleStoredIds = [];
+
+          for (const item of storedItems) {
+            const matchingKey = activeKeysMap.get(item.apiKeyId);
+            if (!matchingKey) {
+              staleStoredIds.push(item.id);
+              continue;
+            }
+            seenKeyIds.add(item.apiKeyId);
+            merged.push({
+              id: item.id,
+              apiKeyId: item.apiKeyId,
+              name: item.name || extractNameFromApiKey(matchingKey),
+              createdAt: item.createdAt || matchingKey.createdAt,
+              lastUsedAt: matchingKey.lastUsedAt || null,
+              hasUrl: Boolean(item.hasUrl),
+              inStorage: true,
+            });
+          }
+
+          for (const key of activeKeysMap.values()) {
+            if (seenKeyIds.has(key.id) || !isCalendarApiKey(key)) continue;
+            merged.push({
+              id: key.id,
+              apiKeyId: key.id,
+              name: extractNameFromApiKey(key),
+              createdAt: key.createdAt,
+              lastUsedAt: key.lastUsedAt || null,
+              hasUrl: false,
+              inStorage: false,
+            });
+          }
+
+          merged.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+          activeCalendars = merged;
+          el("listStatus").textContent = "";
+          renderCalendars();
+
+          // Clean up any subscriptions whose API key was revoked outside the plugin
+          for (const staleId of staleStoredIds) {
+            fetch(`${PLUGIN_BASE}/calendars/${encodeURIComponent(staleId)}`, {
+              method: "DELETE",
+              credentials: "include",
+            }).catch(() => {});
+          }
+        } catch {
+          el("listStatus").textContent = T.loadErr;
+          notifyResize();
+        }
+      }
+
+      el("createForm").onsubmit = async (ev) => {
+        ev.preventDefault();
+        const genBtn = el("gen");
+        const calName = el("nm").value.trim() || "Oryven Releases";
+        genBtn.disabled = true;
+        genBtn.textContent = T.generating;
+        el("st").textContent = "";
+
+        try {
+          const keyRes = await fetch("/api/v1/api-keys", {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              name: buildApiKeyName(calName),
+              scopes: ["library:read"],
+            }),
+          });
+          if (!keyRes.ok) throw new Error("API key creation failed");
+          const { apiKey, token } = await keyRes.json();
+
+          const feedUrl =
+            `${location.origin}${PLUGIN_BASE}/feed.ics?token=${encodeURIComponent(token)}&calName=${encodeURIComponent(calName)}`;
+          const webcalUrl = feedUrl.replace(/^https?:/, "webcal:");
+
+          let storageSaved = false;
+          if (apiKey?.id) {
+            const saveRes = await fetch(`${PLUGIN_BASE}/calendars`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                apiKeyId: apiKey.id,
+                name: calName,
+                token,
+                keyPrefix: apiKey.keyPrefix || token.slice(0, 16),
+                createdAt: apiKey.createdAt || new Date().toISOString(),
+              }),
+            }).catch(() => null);
+            storageSaved = Boolean(saveRes && saveRes.ok);
+          }
+
+          setNewBanner({
+            apiKeyId: apiKey?.id || "",
+            name: calName,
+            url: feedUrl,
+            webcalUrl,
+          });
+
+          if (!storageSaved) {
+            el("st").textContent = T.storageWarn;
+          }
+
+          await loadActiveCalendars();
+        } catch {
+          el("st").textContent = T.err;
+        } finally {
+          genBtn.disabled = false;
+          genBtn.textContent = T.gen;
+        }
+      };
+
+      void loadActiveCalendars();
+    })();
+  </script>
+</body>
+</html>

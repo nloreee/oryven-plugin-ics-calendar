@@ -2,7 +2,7 @@
   "id": "oryven-plugin-ics-calendar",
   "name": "ICS Calendar Export",
   "description": "Export your Oryven upcoming TV episodes and movie releases as RFC 5545 iCalendar (.ics) files for Google Calendar, Apple Calendar, and Nextcloud.",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "repositoryUrl": "https://github.com/nloreee/oryven-plugin-ics-calendar",
   "author": {
     "name": "nloreee",
@@ -17,6 +17,8 @@
     "calendar.read",
     "library.read",
     "media.read",
+    "storage.read",
+    "storage.write",
     "ui.register"
   ],
   "configSchema": [
@@ -46,6 +48,42 @@
       "handler": "server/feed.js",
       "description": "Subscribable RFC 5545 iCalendar feed for upcoming movie and TV releases.",
       "rateLimitPerMinute": 60
+    },
+    {
+      "id": "ics.calendars.list",
+      "method": "GET",
+      "path": "/calendars",
+      "auth": "user",
+      "handler": "server/calendars.js",
+      "description": "List the authenticated user's active ICS calendar subscriptions.",
+      "rateLimitPerMinute": 60
+    },
+    {
+      "id": "ics.calendars.create",
+      "method": "POST",
+      "path": "/calendars",
+      "auth": "user",
+      "handler": "server/calendars.js",
+      "description": "Store metadata for a newly created ICS calendar subscription.",
+      "rateLimitPerMinute": 30
+    },
+    {
+      "id": "ics.calendars.url",
+      "method": "GET",
+      "path": "/calendars/:id/url",
+      "auth": "user",
+      "handler": "server/calendars.js",
+      "description": "Retrieve the private subscription feed path for a specific calendar on demand.",
+      "rateLimitPerMinute": 60
+    },
+    {
+      "id": "ics.calendars.delete",
+      "method": "DELETE",
+      "path": "/calendars/:id",
+      "auth": "user",
+      "handler": "server/calendars.js",
+      "description": "Remove a revoked ICS calendar subscription from plugin storage.",
+      "rateLimitPerMinute": 30
     }
   ],
   "allowedDomains": [],
